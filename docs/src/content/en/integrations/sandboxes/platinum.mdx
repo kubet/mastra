@@ -1,0 +1,118 @@
+---
+title: "Platinum | Sandbox"
+description: "Run Mastra workspace commands and file tools in Platinum sandboxes, hardware-isolated microVMs that start in under a second and resume after a stop."
+---
+
+# Platinum
+
+Executes workspace commands and file tools in [Platinum](https://platinum.dev) sandboxes. Each sandbox is a hardware-isolated microVM with its own kernel, disk, and network, and it starts in under a second. Stopping a sandbox keeps its disk and, where Platinum can, its memory and running processes. The next start resumes it. For interface details, see [WorkspaceSandbox interface](/reference/workspace/sandbox).
+
+:::note
+
+The Platinum team maintains the `@platinum-dev/mastra` package. Report issues in the [Platinum repository](https://github.com/kortix-ai/platinum/issues).
+
+:::
+
+## Before you begin
+
+- A Platinum account and an [API key](https://platinum.dev/docs/api-keys)
+- Node.js `v22.13.0` or later
+- `@mastra/core` `v1.80.0` or later
+
+## Installation
+
+```bash npm2yarn
+npm install @platinum-dev/mastra
+```
+
+Set your API key:
+
+```bash title=".env"
+PT_TOKEN=your-api-key
+```
+
+## Usage
+
+Add a `PlatinumSandbox` to a workspace and assign it to an agent:
+
+```typescript title="src/mastra/agents/code-agent.ts"
+import { Agent } from '@mastra/core/agent'
+import { Workspace } from '@mastra/core/workspace'
+import { PlatinumSandbox } from '@platinum-dev/mastra'
+
+const sandbox = new PlatinumSandbox({ name: 'my-project', cpu: 2, ramMb: 2048 })
+
+const workspace = new Workspace({
+  sandbox,
+  filesystem: sandbox.filesystem,
+})
+
+export const codeAgent = new Agent({
+  id: 'code-agent',
+  name: 'Code Agent',
+  instructions: 'You write and run code in your sandbox.',
+  model: '__ROUTER_ANTHROPIC_MODEL_SONNET__',
+  workspace,
+})
+```
+
+Passing `sandbox.filesystem` as the workspace `filesystem` backs the file tools with the Platinum files API, so they see the same disk as the commands. Relative paths resolve against `/workspace` in both.
+
+Register the agent on the Mastra instance:
+
+```typescript title="src/mastra/index.ts"
+import { Mastra } from '@mastra/core'
+import { codeAgent } from './agents/code-agent'
+
+export const mastra = new Mastra({
+  agents: { codeAgent },
+})
+```
+
+The `name` is the sandbox name. Starting a sandbox with a `name` that already exists in your Platinum organization connects to that sandbox and its files instead of creating a new one. Every request that uses this agent shares the same sandbox. To give each user or thread its own sandbox, see [Sandboxes per user or thread](/docs/sandbox/overview#sandboxes-per-user-or-thread).
+
+## Verify the setup
+
+Write a file through the workspace filesystem and read it back with a command in the sandbox.
+
+Create a script next to the `src/mastra` directory:
+
+```typescript title="src/verify-sandbox.ts"
+import { mastra } from './mastra'
+
+const workspace = await mastra.getAgent('codeAgent').getWorkspace()
+if (!workspace?.sandbox?.executeCommand || !workspace.filesystem) {
+  throw new Error('The agent has no sandbox')
+}
+
+await workspace.init()
+try {
+  await workspace.filesystem.writeFile('hello.txt', 'Sandbox works')
+  const result = await workspace.sandbox.executeCommand('cat', ['hello.txt'])
+  console.log(result.stdout.trim())
+} finally {
+  await workspace.destroy()
+}
+```
+
+Run it:
+
+```bash
+npx tsx --env-file=.env src/verify-sandbox.ts
+```
+
+The script prints `Sandbox works`. `workspace.init()` starts the sandbox, and `workspace.destroy()` deletes it afterward.
+
+## Lifecycle
+
+- `start()` creates the sandbox, or connects to the sandbox that already has the `name`.
+- `stop()` stops the sandbox and keeps its files. Platinum also keeps its memory and running processes where it can, and the next `start()` resumes it. Pass `pauseOnStop: false` to delete the sandbox on `stop()` instead.
+- `destroy()` deletes the sandbox and its files.
+
+For templates, Docker images, regions, network rules, secrets, volumes, snapshots, and all constructor options, see the [`@platinum-dev/mastra` README](https://www.npmjs.com/package/@platinum-dev/mastra) and the [Platinum Mastra guide](https://platinum.dev/docs/frameworks/mastra).
+
+## Related
+
+- [Sandbox overview](/docs/sandbox/overview)
+- [WorkspaceSandbox interface](/reference/workspace/sandbox)
+- [Workspace class](/reference/workspace/workspace-class)

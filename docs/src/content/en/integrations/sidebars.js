@@ -384,6 +384,12 @@ const sidebars = {
         },
         {
           type: 'doc',
+          id: 'sandboxes/platinum',
+          label: 'Platinum',
+          customProps: { icon: '/img/integrations/platinum.svg', customCSS: 'dark:invert' },
+        },
+        {
+          type: 'doc',
           id: 'sandboxes/railway',
           label: 'Railway',
           customProps: {
